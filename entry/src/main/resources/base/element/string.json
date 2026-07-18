@@ -1,0 +1,104 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "时空回响"
+    },
+    {
+      "name": "app_description",
+      "value": "在特定地理位置埋藏记忆，跨时空的情感共鸣"
+    },
+    {
+      "name": "module_desc",
+      "value": "时空回响主模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "时空回响主入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "时空回响"
+    },
+    {
+      "name": "internet_reason",
+      "value": "需要访问网络，以便加载在线地图和同步记忆数据"
+    },
+    {
+      "name": "location_reason",
+      "value": "需要获取您的位置信息，以便在地图上显示附近的记忆点"
+    },
+    {
+      "name": "camera_reason",
+      "value": "需要使用相机拍摄照片和AR体验"
+    },
+    {
+      "name": "microphone_reason",
+      "value": "需要使用麦克风录制语音记忆"
+    },
+    {
+      "name": "media_reason",
+      "value": "需要访问媒体文件，以便保存和读取记忆内容"
+    },
+    {
+      "name": "permission_location_reason",
+      "value": "需要获取您的位置信息，以便在地图上显示附近的记忆点"
+    },
+    {
+      "name": "permission_location_background_reason",
+      "value": "需要后台定位权限，以便在您移动时自动发现附近的记忆点"
+    },
+    {
+      "name": "permission_camera_reason",
+      "value": "需要使用相机拍摄照片和AR体验"
+    },
+    {
+      "name": "permission_microphone_reason",
+      "value": "需要使用麦克风录制语音记忆"
+    },
+    {
+      "name": "map_home_title",
+      "value": "探索记忆"
+    },
+    {
+      "name": "submit_memory_title",
+      "value": "埋藏记忆"
+    },
+    {
+      "name": "memory_detail_title",
+      "value": "记忆详情"
+    },
+    {
+      "name": "ar_experience_title",
+      "value": "AR体验"
+    },
+    {
+      "name": "vibrate_reason",
+      "value": "需要在AR对齐成功时提供震动反馈"
+    },
+    {
+      "name": "sensor_reason",
+      "value": "需要使用加速度计和陀螺仪传感器，以便检测设备姿态进行AR对齐"
+    },
+    {
+      "name": "work_scheduler_reason",
+      "value": "需要使用后台任务调度，以便定期更新记忆的热度权重"
+    },
+    {
+      "name": "weight_update_worker_label",
+      "value": "权重更新服务"
+    },
+    {
+      "name": "weight_update_worker_desc",
+      "value": "定期更新记忆的热度权重，让优质内容能跨越时间周期不断浮现"
+    },
+    {
+      "name": "widget_memory_label",
+      "value": "附近记忆卡片"
+    },
+    {
+      "name": "widget_memory_desc",
+      "value": "显示附近500米范围内权重最高的记忆"
+    }
+  ]
+}

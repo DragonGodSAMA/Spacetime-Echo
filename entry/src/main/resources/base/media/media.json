@@ -1,0 +1,13 @@
+{
+  "media": {
+    "app_icon": {
+      "src": "./resources/base/media/app_icon.png"
+    },
+    "icon": {
+      "src": "./resources/base/media/icon.png"
+    },
+    "startIcon": {
+      "src": "./resources/base/media/startIcon.png"
+    }
+  }
+}

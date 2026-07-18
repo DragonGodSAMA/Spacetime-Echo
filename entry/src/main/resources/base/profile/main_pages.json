@@ -1,0 +1,13 @@
+{
+  "src": [
+    "pages/IndexPage",
+    "pages/MapHomePage",
+    "pages/MapExplorePage",
+    "pages/SubmitMemoryPage",
+    "pages/MemoryDetailPage",
+    "pages/ARExperiencePage",
+    "pages/CreateMemoryPage",
+    "pages/ThemeSettingsPage",
+    "pages/FootprintPage"
+  ]
+}
