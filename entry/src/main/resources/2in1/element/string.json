@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "时空回响"
+    },
+    {
+      "name": "map_home_title",
+      "value": "探索记忆 - 2in1"
+    },
+    {
+      "name": "submit_memory_title",
+      "value": "埋藏记忆 - 2in1"
+    }
+  ]
+}
