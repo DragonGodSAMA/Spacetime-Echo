@@ -471,6 +471,7 @@ struct CreateMemoryPage {
       .backgroundColor(this.colors.cardBackground)
       .borderRadius(18)
       .border({ width: 1, color: this.colors.divider })
+      .shadow({ radius: 12, color: this.colors.shadow, offsetY: 4 })
     }
     .width('100%').margin({ top: 16 })
   }
@@ -492,9 +493,10 @@ struct CreateMemoryPage {
       .backgroundColor(this.colors.cardBackground)
       .borderRadius(18)
       .border({ width: 1, color: this.colors.divider })
+      .shadow({ radius: 12, color: this.colors.shadow, offsetY: 4 })
       .margin({ top: 16 })
-      
-      Row() {
+
+      Row({ space: 12 }) {
         Button() {
           Column() {
             Text('📷').fontSize(24)

@@ -769,8 +769,8 @@ struct Index {
     switch (index) {
       case 0: // 首页 - 当前页面，不跳转
         break;
-      case 1: // 探索 - 跳转到地图探索页面
-        router.pushUrl({ url: 'pages/MapExplorePage' });
+      case 1: // 探索 - 跳转到地图主页
+        router.pushUrl({ url: 'pages/MapHomePage' });
         break;
       case 3: // 消息 - 跳转到消息页面（暂时跳转到主题设置）
         router.pushUrl({ url: 'pages/ThemeSettingsPage' });

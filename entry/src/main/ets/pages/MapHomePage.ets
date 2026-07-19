@@ -3,13 +3,86 @@ import { ColorScheme, ThemeType } from '../theme/ThemeModel';
 import { BreakpointSystem, BreakpointType } from '../theme/BreakpointSystem';
 import router from '@ohos.router';
 import { MemoryDatabase } from '../database/MemoryDatabase';
-import { MemoryModel } from '../model/MemoryModel';
+import { MemoryModel, GPSLocation, MemoryType } from '../model/MemoryModel';
+import prompt from '@ohos.promptAction';
+import geoLocationManager from '@ohos.geoLocationManager';
+import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';
+import common from '@ohos.app.ability.common';
+import { petalMaps } from '@kit.MapKit';
+import { mapCommon } from '@kit.MapKit';
+import { DeviceAdapter } from '../utils/DeviceAdapter';
+import { TimelineFilterPhone, TimelineFilterTablet, TimeRange } from '../components/TimelineFilter';
 
 /**
  * 主页地图页面
  * 展示地图和附近的记忆点
  * 支持手表、手机、平板、PC自适应
+ * 基于酒店地图UI样式优化
  */
+
+// 记忆点数据结构（用于地图标点）
+interface MemoryMarkerData {
+  id: string
+  name: string
+  type: string
+  isEpic: boolean
+  rating: number
+  positionX: number // 地图横向位置 百分比
+  positionY: number // 地图纵向位置 百分比
+  description: string
+}
+
+// 单个地图标点组件（气泡 + 圆点）
+@Component
+struct MemoryMarker {
+  @Prop memory: MemoryMarkerData
+  @Prop isSelected: boolean
+  @Prop colors: ColorScheme
+  onSelect: () => void = () => {}
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      // 底层常驻小圆点
+      Circle({ width: 12, height: 12 })
+        .fill(this.memory.isEpic ? 0xFFB800 : this.colors.accent)
+        .zIndex(1)
+
+      // 上层类型气泡 - 选中时弹出
+      Column({ space: 2 }) {
+        if (this.memory.isEpic) {
+          Text('EPIC')
+            .fontSize(10)
+            .fontColor(Color.White)
+            .backgroundColor(0xFFB800)
+            .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+            .borderRadius(4)
+        }
+        Text(this.memory.type)
+          .fontSize(14)
+          .fontColor(Color.White)
+          .fontWeight(FontWeight.Medium)
+          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+          .backgroundColor(this.memory.isEpic ? 0xFFB800 : this.colors.accent)
+          .borderRadius(8)
+      }
+      .alignItems(HorizontalAlign.Center)
+      .margin({ bottom: 14 })
+      // 弹出动画：从底部原点缩放弹出
+      .scale({
+        x: this.isSelected ? 1 : 0,
+        y: this.isSelected ? 1 : 0
+      })
+      .opacity(this.isSelected ? 1 : 0)
+      .zIndex(2)
+    }
+    .width(60)
+    .height(80)
+    .onClick(() => {
+      this.onSelect()
+    })
+  }
+}
+
 @Entry
 @Component
 struct MapHomePage {
@@ -18,10 +91,27 @@ struct MapHomePage {
   @State private currentLocation: string = '正在定位...';
   @State private nearbyMemories: MemoryModel[] = [];
   @State private isLoading: boolean = true;
-  @State private selectedNavIndex: number = 0;
+  @State private selectedNavIndex: number = 1; // 地图页默认选中第二项
   @State private sidebarWidth: number = 0;
   
+  // 新增：地图标点相关状态
+  @State private selectedMemoryId: string | null = null;
+  @State private isPanelExpanded: boolean = false;
+  @State private selectedCategory: string = '全部';
+
+  // 新增：定位和花瓣地图相关状态
+  @State private currentGPSLocation: GPSLocation | null = null;
+  @State private epicMemories: MemoryModel[] = [];
+  @State private commonMemories: MemoryModel[] = [];
+  @State private clusteredMemories: Map<string, MemoryModel[]> = new Map();
+  @State private selectedTimeRange: TimeRange = { startTime: 0, endTime: 100, label: '全部时间' };
+  @State private timelinePosition: number = 50;
+  @State private showTimelineFilter: boolean = false;
+
   private database: MemoryDatabase | null = null;
+  
+  // 分类标签
+  private categories: string[] = ['全部', '史诗', '普通', '待定'];
   
   aboutToAppear(): void {
     // 监听主题变化
@@ -63,16 +153,208 @@ struct MapHomePage {
     if (this.database === null) {
       return;
     }
-    
+
     try {
       // TODO: 根据当前位置加载附近记忆
       const allMemories = await this.database.getAllMemories();
       this.nearbyMemories = allMemories.slice(0, 10); // 取前10个作为示例
+
+      // 分类记忆
+      this.categorizeMemories();
     } catch (error) {
       console.error('[MapHomePage] Load memories failed:', error);
     }
   }
   
+  /**
+   * 转換记忆数据为地图标点数据
+   */
+  private getMemoryMarkerData(memories: MemoryModel[]): MemoryMarkerData[] {
+    return memories.map((memory, index) => {
+      const markerData: MemoryMarkerData = {
+        id: memory.id,
+        name: memory.description.substring(0, 20),
+        type: this.getMemoryTypeName(memory.qualityRating.memoryType),
+        isEpic: memory.qualityRating.memoryType === 'epic',
+        rating: memory.interaction.dynamicWeight,
+        positionX: 15 + (index % 4) * 22, // 横向分布
+        positionY: 25 + Math.floor(index / 4) * 25, // 纵向分布
+        description: memory.description
+      };
+      return markerData;
+    });
+  }
+  
+  /**
+   * 获取当前选中的记忆信息
+   */
+  get selectedMemory(): MemoryModel | undefined {
+    return this.nearbyMemories.find(item => item.id === this.selectedMemoryId);
+  }
+  
+  /**
+   * 处理标点点击
+   */
+  handleMarkerClick(id: string): void {
+    if (this.selectedMemoryId === id) return
+
+    this.selectedMemoryId = id
+    this.isPanelExpanded = true
+  }
+
+  /**
+   * 点击地图空白区域：收起面板 + 收回气泡
+   */
+  handleMapBlankClick(): void {
+    this.selectedMemoryId = null
+    this.isPanelExpanded = false
+  }
+
+  /**
+   * 获取当前位置（GPS定位）
+   */
+  private async getCurrentLocation(): Promise<void> {
+    try {
+      const atManager = abilityAccessCtrl.createAtManager();
+      const context = getContext(this) as common.UIAbilityContext;
+      const permissions: Permissions[] = ['ohos.permission.APPROXIMATELY_LOCATION', 'ohos.permission.LOCATION'];
+
+      // 请求权限
+      const grantStatus = await atManager.requestPermissionsFromUser(context, permissions);
+      if (grantStatus.authResults[0] !== 0 || grantStatus.authResults[1] !== 0) {
+        prompt.showToast({ message: '需要位置权限才能定位' });
+        return;
+      }
+
+      // 获取位置
+      const location = await geoLocationManager.getCurrentLocation();
+      this.currentGPSLocation = {
+        latitude: location.latitude,
+        longitude: location.longitude,
+        altitude: location.altitude
+      };
+      this.currentLocation = `纬度: ${location.latitude.toFixed(4)}, 经度: ${location.longitude.toFixed(4)}`;
+
+      prompt.showToast({ message: '定位成功' });
+    } catch (error) {
+      console.error('[MapHomePage] Get location failed:', error);
+      prompt.showToast({ message: '定位失败' });
+    }
+  }
+
+  /**
+   * 拉起花瓣地图查看当前位置
+   */
+  private async openInPetalMaps(): Promise<void> {
+    try {
+      if (!this.currentGPSLocation) {
+        await this.getCurrentLocation();
+        if (!this.currentGPSLocation) {
+          return;
+        }
+      }
+
+      const context = getContext(this) as common.UIAbilityContext;
+      const params: petalMaps.PoiDetailParams = {
+        destinationPosition: {
+          latitude: this.currentGPSLocation.latitude,
+          longitude: this.currentGPSLocation.longitude
+        },
+        destinationName: '当前位置',
+        zoom: 17,
+        coordinateType: mapCommon.CoordinateType.GCJ02
+      };
+
+      await petalMaps.openMapPoiDetail(context, params);
+    } catch (error) {
+      console.error('[MapHomePage] Open petal maps failed:', error);
+      prompt.showToast({ message: '打开花瓣地图失败' });
+    }
+  }
+
+  /**
+   * 拉起花瓣地图查看指定记忆位置
+   */
+  private async openMemoryInPetalMaps(memory: MemoryModel): Promise<void> {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      const params: petalMaps.PoiDetailParams = {
+        destinationPosition: {
+          latitude: memory.location.latitude,
+          longitude: memory.location.longitude
+        },
+        destinationName: memory.description.substring(0, 20),
+        zoom: 17,
+        coordinateType: mapCommon.CoordinateType.GCJ02
+      };
+
+      await petalMaps.openMapPoiDetail(context, params);
+    } catch (error) {
+      console.error('[MapHomePage] Open memory in petal maps failed:', error);
+      prompt.showToast({ message: '打开花瓣地图失败' });
+    }
+  }
+
+  /**
+   * 拉起花瓣地图进行路线规划
+   */
+  private async planRouteToMemory(memory: MemoryModel): Promise<void> {
+    try {
+      if (!this.currentGPSLocation) {
+        await this.getCurrentLocation();
+        if (!this.currentGPSLocation) {
+          return;
+        }
+      }
+
+      const context = getContext(this) as common.UIAbilityContext;
+      const params: petalMaps.RoutePlanParams = {
+        destinationPosition: {
+          latitude: memory.location.latitude,
+          longitude: memory.location.longitude
+        },
+        destinationName: memory.description.substring(0, 20)
+      };
+
+      await petalMaps.openMapRoutePlan(context, params);
+    } catch (error) {
+      console.error('[MapHomePage] Plan route failed:', error);
+      prompt.showToast({ message: '路线规划失败' });
+    }
+  }
+
+  /**
+   * 分类记忆（史诗/普通）
+   */
+  private categorizeMemories(): void {
+    this.epicMemories = this.nearbyMemories.filter(m => m.qualityRating.memoryType === 'epic');
+    this.commonMemories = this.nearbyMemories.filter(m => m.qualityRating.memoryType !== 'epic');
+    this.clusterCommonMemories();
+  }
+
+  /**
+   * 聚类普通记忆
+   */
+  private clusterCommonMemories(): void {
+    this.clusteredMemories = new Map();
+    const gridSize = 0.005; // 约500米
+    this.commonMemories.forEach(memory => {
+      const gridKey = `${Math.floor(memory.location.latitude / gridSize)}_${Math.floor(memory.location.longitude / gridSize)}`;
+      if (!this.clusteredMemories.has(gridKey)) {
+        this.clusteredMemories.set(gridKey, []);
+      }
+      this.clusteredMemories.get(gridKey)!.push(memory);
+    });
+  }
+
+  /**
+   * 应用时间筛选
+   */
+  private applyTimeFilter(): void {
+    // TODO: 根据selectedTimeRange筛选记忆
+    console.log('[MapHomePage] Apply time filter:', this.selectedTimeRange);
+  }
+
   build() {
     Column() {
       if (this.breakpoint === BreakpointType.XS) {
@@ -144,22 +426,396 @@ struct MapHomePage {
    */
   @Builder
   buildPhoneLayout() {
-    Column() {
-      // 顶部标题栏
-      this.buildTitleBar();
-      
-      // 主内容区
+    Stack() {
+      // ========== 底层：全屏地图 + 顶部UI + 底部导航 ==========
       Column() {
+        // 顶部控制栏 - 玻璃态设计
+        Column() {
+          Row() {
+            // 返回按钮
+            Button() {
+              Text('←').fontSize(24).fontColor(this.colors.textPrimary)
+            }
+            .width(44)
+            .height(44)
+            .backgroundColor(this.colors.glassBackground)
+            .borderRadius(22)
+            .border({ width: 1, color: this.colors.divider })
+            .onClick(() => { router.back(); })
+
+            // 定位按钮
+            Button() {
+              Text('📍').fontSize(20)
+            }
+            .width(44)
+            .height(44)
+            .backgroundColor(this.colors.glassBackground)
+            .borderRadius(22)
+            .border({ width: 1, color: this.colors.divider })
+            .margin({ left: 12 })
+            .onClick(() => this.getCurrentLocation())
+
+            // 花瓣地图按钮
+            Button() {
+              Text('🗺️ 花瓣地图').fontSize(14).fontColor(this.colors.textPrimary)
+            }
+            .height(44)
+            .padding({ left: 16, right: 16 })
+            .backgroundColor(this.colors.glassBackground)
+            .borderRadius(22)
+            .border({ width: 1, color: this.colors.divider })
+            .margin({ left: 12 })
+            .onClick(() => this.openInPetalMaps())
+
+            Blank()
+
+            // 埋藏记忆按钮
+            Button() {
+              Text('✨ 埋藏记忆').fontSize(14).fontColor(Color.White)
+            }
+            .height(44)
+            .padding({ left: 16, right: 16 })
+            .backgroundColor(this.colors.accent)
+            .borderRadius(22)
+            .onClick(() => {
+              router.pushUrl({ url: 'pages/CreateMemoryPage' });
+            })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12 })
+
+          // 当前位置信息
+          if (this.currentGPSLocation) {
+            Row() {
+              Text('📍 当前位置：')
+                .fontSize(12)
+                .fontColor(this.colors.textSecondary)
+              Text(`${this.currentGPSLocation.latitude.toFixed(4)}, ${this.currentGPSLocation.longitude.toFixed(4)}`)
+                .fontSize(12)
+                .fontColor(this.colors.textPrimary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+            .backgroundColor(this.colors.glassBackground)
+            .margin({ top: 8 })
+          }
+        }
+        .width('100%')
+        .backgroundColor(this.colors.glassBackground)
+        .backdropBlur(20)
+
+        // 顶部搜索栏 + 分类标签
+        Column() {
+          // 搜索栏
+          Row() {
+            Row() {
+              Text('🔍')
+                .fontSize(16)
+                .fontColor(this.colors.textSecondary)
+
+              Text('搜索记忆...')
+                .fontSize(14)
+                .fontColor(this.colors.textHint)
+                .margin({ left: 8 })
+            }
+            .layoutWeight(1)
+            .height(40)
+            .padding({ left: 16, right: 16 })
+            .backgroundColor(this.colors.glassBackground)
+            .borderRadius(20)
+            .onClick(() => {
+              console.info('Search memories');
+            })
+
+            Button() {
+              Text('📍')
+                .fontSize(18)
+            }
+            .width(40)
+            .height(40)
+            .backgroundColor(this.colors.accent)
+            .borderRadius(20)
+            .margin({ left: 12 })
+            .onClick(() => {
+              console.info('Locate current position');
+            })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12 })
+          
+          // 横向分类标签
+          Scroll() {
+            Row({ space: 8 }) {
+              ForEach(this.categories, (tag: string) => {
+                Text(tag)
+                  .fontSize(12)
+                  .fontColor(this.selectedCategory === tag ? Color.White : this.colors.textSecondary)
+                  .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                  .backgroundColor(this.selectedCategory === tag ? this.colors.accent : this.colors.glassBackground)
+                  .borderRadius(16)
+                  .onClick(() => {
+                    this.selectedCategory = tag;
+                  })
+              })
+            }
+            .padding({ left: 16, right: 16 })
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .margin({ top: 8, bottom: 8 })
+        }
+        .zIndex(10)
+
         // 地图区域
-        this.buildMapArea();
-        
-        // 记忆列表
-        this.buildMemoryList();
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          // 模拟地图背景
+          Column() {
+            // 网格背景
+            Stack() {
+              // 网格背景
+              Column() {
+                ForEach([1, 2, 3, 4], (row: number) => {
+                  Row() {
+                    ForEach([1, 2, 3, 4], (col: number) => {
+                      Column()
+                        .width('25%')
+                        .height(60)
+                        .backgroundColor((row + col) % 2 === 0 ? 
+                          this.colors.primary + '15' : 
+                          this.colors.primary + '08')
+                        .borderWidth(0.5)
+                        .borderColor(this.colors.primary + '20')
+                    })
+                  }
+                  .width('100%')
+                })
+              }
+              .width('100%')
+              .height('100%')
+              
+              // 中心标记 - 用户位置
+              Column() {
+                Text('📍')
+                  .fontSize(32)
+                  .fontColor(this.colors.accent)
+                
+                Text('你的位置')
+                  .fontSize(12)
+                  .fontColor(this.colors.accent)
+                  .fontWeight(FontWeight.Bold)
+                  .margin({ top: 4 })
+              }
+            }
+            .width('100%')
+            .height('100%')
+          }
+          .width('100%')
+          .height('100%')
+          .linearGradient({
+            angle: 135,
+            colors: [
+              [this.colors.primary + '20', 0],
+              [this.colors.accent + '10', 0.5],
+              [this.colors.primary + '15', 1]
+            ]
+          })
+
+          // 所有地图标点
+          if (this.nearbyMemories.length > 0) {
+            ForEach(this.getMemoryMarkerData(this.nearbyMemories), (item: MemoryMarkerData) => {
+              MemoryMarker({
+                memory: item,
+                isSelected: this.selectedMemoryId === item.id,
+                colors: this.colors,
+                onSelect: () => this.handleMarkerClick(item.id)
+              })
+              .position({
+                x: `${item.positionX}%`,
+                y: `${item.positionY}%`
+              })
+            }, (item: MemoryMarkerData) => item.id)
+          }
+
+          // 右下角定位按钮
+          Text('➤')
+            .fontSize(20)
+            .fontColor(this.colors.textPrimary)
+            .width(48)
+            .height(48)
+            .textAlign(TextAlign.Center)
+            .backgroundColor(this.colors.cardBackground)
+            .borderRadius(24)
+            .margin({ right: 16, bottom: 16 })
+            .shadow({ radius: 8, color: this.colors.shadow })
+        }
+        .width('100%')
+        .flexGrow(1)
+        .onClick(() => this.handleMapBlankClick())
+
+        // 底部导航栏
+        this.buildBottomNavigation();
       }
-      .layoutWeight(1)
-      
-      // 底部导航栏
-      this.buildBottomNavigation();
+      .width('100%')
+      .height('100%')
+
+      // ========== 上层：底部详情面板（展开/收起动画） ==========
+      Column() {
+        // 顶部拖动指示条
+        Divider()
+          .width(40)
+          .height(4)
+          .color(this.colors.divider)
+          .borderRadius(2)
+          .margin({ top: 12, bottom: 16 })
+
+        if (this.selectedMemory) {
+          Column({ space: 20 }) {
+            // 记忆标题 + 类型
+            Row() {
+              Column({ space: 6 }) {
+                Text(this.selectedMemory.description.substring(0, 30))
+                  .fontSize(18)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.colors.textPrimary)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+                // 类型标签
+                Row({ space: 2 }) {
+                  Text(this.getMemoryTypeName(this.selectedMemory.qualityRating.memoryType))
+                    .fontSize(12)
+                    .fontColor(Color.White)
+                    .fontWeight(FontWeight.Bold)
+                    .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                    .backgroundColor(this.getMemoryTypeColor(this.selectedMemory.qualityRating.memoryType))
+                    .borderRadius(8)
+                  
+                  Text(`⭐ ${this.selectedMemory.interaction.dynamicWeight.toFixed(1)}`)
+                    .fontSize(12)
+                    .fontColor(this.colors.accent)
+                    .fontWeight(FontWeight.Bold)
+                    .margin({ left: 6 })
+                }
+              }
+              .alignItems(HorizontalAlign.Start)
+              .flexGrow(1)
+
+              // 查看详情按钮
+              Button('查看')
+                .fontSize(14)
+                .fontColor(Color.White)
+                .backgroundColor(this.colors.accent)
+                .borderRadius(12)
+                .height(40)
+                .padding({ left: 16, right: 16 })
+                .onClick(() => {
+                  router.pushUrl({ url: 'pages/MemoryDetailPage', params: { memoryId: this.selectedMemory!.id } });
+                })
+            }
+            .width('100%')
+
+            // 记忆描述
+            Text(this.selectedMemory.description)
+              .fontSize(14)
+              .fontColor(this.colors.textSecondary)
+              .lineHeight(22)
+              .width('100%')
+              .maxLines(3)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+            // 位置信息
+            Row() {
+              Text('📍')
+                .fontSize(16)
+              
+              Text(`${this.selectedMemory.location.latitude.toFixed(4)}, ${this.selectedMemory.location.longitude.toFixed(4)}`)
+                .fontSize(14)
+                .fontColor(this.colors.textSecondary)
+                .margin({ left: 8 })
+                .layoutWeight(1)
+              
+              Text(this.formatTime(this.selectedMemory.createdAt))
+                .fontSize(12)
+                .fontColor(this.colors.textHint)
+            }
+            .width('100%')
+
+            // 底部操作按钮
+            Row({ space: 12 }) {
+              Button('查看详情')
+                .flexGrow(1)
+                .height(48)
+                .backgroundColor(this.colors.accent)
+                .borderRadius(12)
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(Color.White)
+                .onClick(() => {
+                  router.pushUrl({ url: 'pages/MemoryDetailPage', params: { memoryId: this.selectedMemory!.id } });
+                })
+
+              Button('查看地图')
+                .flexGrow(1)
+                .height(48)
+                .backgroundColor(this.colors.glassBackground)
+                .borderRadius(12)
+                .fontSize(14)
+                .fontColor(this.colors.textPrimary)
+                .border({ width: 1, color: this.colors.divider })
+                .onClick(() => {
+                  this.openMemoryInPetalMaps(this.selectedMemory!);
+                })
+
+              Button('导航')
+                .width(80)
+                .height(48)
+                .backgroundColor(this.colors.glassBackground)
+                .fontColor(this.colors.textSecondary)
+                .borderRadius(12)
+                .fontSize(14)
+                .onClick(() => {
+                  this.planRouteToMemory(this.selectedMemory!);
+                })
+            }
+            .width('100%')
+            .margin({ top: 4 })
+          }
+          .width('100%')
+          .padding({ left: 20, right: 20, bottom: 24 })
+        } else {
+          // 未选中记忆时的提示
+          Column() {
+            Text('💭')
+              .fontSize(48)
+              .margin({ bottom: 16 })
+            
+            Text('点击地图上的标记查看记忆详情')
+              .fontSize(14)
+              .fontColor(this.colors.textSecondary)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .layoutWeight(1)
+        }
+      }
+      .width('100%')
+      // 面板高度动画：收起0 → 展开65%
+      .height(this.isPanelExpanded ? '65%' : '0%')
+      .backgroundColor(this.colors.cardBackground)
+      .borderRadius({ topLeft: 24, topRight: 24 })
+      .shadow({ radius: 16, color: this.colors.shadow })
+      .alignItems(HorizontalAlign.Center)
+
+      // 时间轴筛选器
+      TimelineFilterPhone({
+        selectedTimeRange: $selectedTimeRange,
+        timelinePosition: $timelinePosition,
+        onTimeRangeChange: (range: TimeRange) => {
+          this.selectedTimeRange = range;
+          this.applyTimeFilter();
+        }
+      })
     }
     .width('100%')
     .height('100%')
@@ -748,49 +1404,113 @@ struct MapHomePage {
   }
   
   /**
-   * 构建底部导航栏
+   * 构建底部导航栏（与IndexPage一致，5项+FAB按钮）
    */
   @Builder
   buildBottomNavigation() {
-    Row() {
-      this.NavItem('🏠', '首页', 0);
-      this.NavItem('🗺️', '地图', 1);
-      this.NavItem('➕', '创建', 2);
-      this.NavItem('👤', '我的', 3);
+    Stack() {
+      Row() {
+        // 首页
+        Column({ space: 3 }) {
+          Text('🏠')
+            .fontSize(20)
+            .opacity(this.selectedNavIndex === 0 ? 1.0 : 0.45)
+          Text('首页')
+            .fontSize(10)
+            .fontColor(this.selectedNavIndex === 0 ? this.colors.accent : this.colors.textSecondary)
+        }
+        .layoutWeight(1)
+        .onClick(() => {
+          this.selectedNavIndex = 0;
+          this.handleNavigation(0);
+        })
+        
+        // 星图
+        Column({ space: 3 }) {
+          Text('🗺️')
+            .fontSize(20)
+            .opacity(this.selectedNavIndex === 1 ? 1.0 : 0.45)
+          Text('星图')
+            .fontSize(10)
+            .fontColor(this.selectedNavIndex === 1 ? this.colors.accent : this.colors.textSecondary)
+        }
+        .layoutWeight(1)
+        .onClick(() => {
+          this.selectedNavIndex = 1;
+          this.handleNavigation(1);
+        })
+        
+        // 中央悬浮按钮占位
+        Column() { }.width(64)
+        
+        // 足迹
+        Column({ space: 3 }) {
+          Text('👣')
+            .fontSize(20)
+            .opacity(this.selectedNavIndex === 3 ? 1.0 : 0.45)
+          Text('足迹')
+            .fontSize(10)
+            .fontColor(this.selectedNavIndex === 3 ? this.colors.accent : this.colors.textSecondary)
+        }
+        .layoutWeight(1)
+        .onClick(() => {
+          this.selectedNavIndex = 3;
+          this.handleNavigation(3);
+        })
+        
+        // 我的
+        Column({ space: 3 }) {
+          Text('👤')
+            .fontSize(20)
+            .opacity(this.selectedNavIndex === 4 ? 1.0 : 0.45)
+          Text('我的')
+            .fontSize(10)
+            .fontColor(this.selectedNavIndex === 4 ? this.colors.accent : this.colors.textSecondary)
+        }
+        .layoutWeight(1)
+        .onClick(() => {
+          this.selectedNavIndex = 4;
+          this.handleNavigation(4);
+        })
+      }
+      .width('100%')
+      .height(68)
+      .padding({ left: 10, right: 10, top: 8, bottom: 14 })
+      .backgroundColor(this.colors.navBackground + 'F0')  // 94% opacity
+      .border({ width: { top: 1 }, color: this.colors.divider })
+
+      // 中央悬浮：埋藏此刻
+      Column({ space: 3 }) {
+        Row() {
+          Text('＋').fontSize(24).fontColor(Color.White)
+        }
+        .width(52)
+        .height(52)
+        .borderRadius(26)
+        .justifyContent(FlexAlign.Center)
+        .linearGradient({
+          angle: 135,
+          colors: [
+            [this.colors.accent, 0.0],
+            [this.colors.primary, 1.0]
+          ]
+        })
+        .shadow({
+          radius: 18,
+          color: this.colors.primary + '40'
+        })
+
+        Text('埋藏此刻')
+          .fontSize(10)
+          .fontColor(this.colors.accent)
+      }
+      .offset({ y: -14 })
+      .onClick(() => {
+        // 跳转到创建记忆页面
+        router.pushUrl({ url: 'pages/CreateMemoryPage' });
+      })
     }
     .width('100%')
-    .height(56)
-    .backgroundColor(this.colors.navBackground)
-    .shadow({
-      radius: 8,
-      color: this.colors.shadow,
-      offsetX: 0,
-      offsetY: -2
-    })
-  }
-  
-  /**
-   * 导航项
-   */
-  @Builder
-  NavItem(icon: string, label: string, index: number) {
-    Column() {
-      Text(icon)
-        .fontSize(24)
-        .fontColor(this.selectedNavIndex === index ? this.colors.accent : this.colors.textSecondary)
-      
-      Text(label)
-        .fontSize(12)
-        .fontColor(this.selectedNavIndex === index ? this.colors.accent : this.colors.textSecondary)
-        .margin({ top: 4 })
-    }
-    .layoutWeight(1)
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .onClick(() => {
-      this.selectedNavIndex = index;
-      this.handleNavigation(index);
-    })
   }
   
   /**
@@ -798,15 +1518,15 @@ struct MapHomePage {
    */
   private handleNavigation(index: number): void {
     switch (index) {
-      case 0: // 首页 - 当前页面，不跳转
+      case 0: // 首页 - 跳转到首页
+        router.pushUrl({ url: 'pages/IndexPage' });
         break;
-      case 1: // 地图 - 跳转到探索页面
+      case 1: // 星图 - 当前页面，不跳转
+        break;
+      case 3: // 足迹 - 跳转到探索页面
         router.pushUrl({ url: 'pages/MapExplorePage' });
         break;
-      case 2: // 创建 - 跳转到创建记忆页面
-        router.pushUrl({ url: 'pages/CreateMemoryPage' });
-        break;
-      case 3: // 我的 - 跳转到主题设置页面（暂时作为个人中心）
+      case 4: // 我的 - 跳转到主题设置页面
         router.pushUrl({ url: 'pages/ThemeSettingsPage' });
         break;
     }
