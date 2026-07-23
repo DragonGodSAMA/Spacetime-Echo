@@ -2,14 +2,14 @@
  * ============================================================
  *  时空回响 · 我的页面（Profile）
  *  显示用户创建的回忆列表
- *  包含设置按钮，可设置颜色显示模式
+ *  包含设置按钮，跳转到主题设置页面
  * ============================================================
  */
 
 import router from '@ohos.router';
 import prompt from '@ohos.promptAction';
 import { ThemeManager } from '../theme/ThemeManager';
-import { ColorScheme, ThemeType, ThemeMode, ThemeConfig } from '../theme/ThemeModel';
+import { ColorScheme } from '../theme/ThemeModel';
 import { MemoryModel, MemoryType } from '../model/MemoryModel';
 import { MemoryDatabase } from '../database/MemoryDatabase';
 import { BottomNavBar } from '../components/BottomNavBar';
@@ -20,18 +20,12 @@ struct ProfilePage {
   @State private colors: ColorScheme = ThemeManager.getInstance().getColors();
   @State private myMemories: MemoryModel[] = [];
   @State private isLoading: boolean = true;
-  @State private showSettings: boolean = false;
-  @State private currentThemeMode: ThemeMode = ThemeMode.MANUAL;
-  @State private currentThemeType: ThemeType = ThemeType.LIGHT;
   
   private themeManager: ThemeManager = ThemeManager.getInstance();
   private memoryDb: MemoryDatabase = MemoryDatabase.getInstance();
   private themeListener: () => void = (): void => {};
 
   async aboutToAppear(): Promise<void> {
-    // 加载主题配置
-    await this.loadThemeConfig();
-    
     // 加载我的回忆
     await this.loadMyMemories();
     
@@ -44,19 +38,6 @@ struct ProfilePage {
 
   aboutToDisappear(): void {
     this.themeManager.removeListener(this.themeListener);
-  }
-
-  /**
-   * 加载主题配置
-   */
-  private async loadThemeConfig(): Promise<void> {
-    try {
-      const config: ThemeConfig = this.themeManager.getConfig();
-      this.currentThemeMode = config.themeMode;
-      this.currentThemeType = config.currentTheme;
-    } catch (error) {
-      console.error('加载主题配置失败:', error);
-    }
   }
 
   /**
@@ -88,46 +69,6 @@ struct ProfilePage {
   }
 
   /**
-   * 切换主题类型
-   */
-  private async toggleThemeType(): Promise<void> {
-    const newType: ThemeType = this.currentThemeType === ThemeType.LIGHT ? ThemeType.DARK : ThemeType.LIGHT;
-    await this.themeManager.setTheme(newType);
-    this.currentThemeType = newType;
-    
-    prompt.showToast({
-      message: newType === ThemeType.LIGHT ? '已切换为浅色模式' : '已切换为深色模式',
-      duration: 1500
-    });
-  }
-
-  /**
-   * 切换主题模式
-   */
-  private async changeThemeMode(mode: ThemeMode): Promise<void> {
-    await this.themeManager.setThemeMode(mode);
-    this.currentThemeMode = mode;
-    
-    let modeText: string = '';
-    switch (mode) {
-      case ThemeMode.MANUAL:
-        modeText = '手动模式';
-        break;
-      case ThemeMode.AUTO_TIME:
-        modeText = '按时间自动切换';
-        break;
-      case ThemeMode.FOLLOW_SYSTEM:
-        modeText = '跟随系统';
-        break;
-    }
-    
-    prompt.showToast({
-      message: `已切换为${modeText}`,
-      duration: 1500
-    });
-  }
-
-  /**
    * 跳转到记忆详情
    */
   private navigateToDetail(memory: MemoryModel): void {
@@ -136,6 +77,15 @@ struct ProfilePage {
       params: {
         memoryId: memory.id
       }
+    });
+  }
+
+  /**
+   * 跳转到设置页面
+   */
+  private navigateToSettings(): void {
+    router.pushUrl({
+      url: 'pages/ThemeSettingsPage'
     });
   }
 
@@ -204,11 +154,6 @@ struct ProfilePage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.colors.background)
-    .bindSheet($$this.showSettings, this.SettingsSheet(), {
-      height: 'auto',
-      backgroundColor: Color.Transparent,
-      dragBar: false
-    })
   }
 
   /**
@@ -232,7 +177,7 @@ struct ProfilePage {
       .height(44)
       .backgroundColor(Color.Transparent)
       .onClick(() => {
-        this.showSettings = true;
+        this.navigateToSettings();
       })
     }
     .width('100%')
@@ -408,144 +353,5 @@ struct ProfilePage {
       offsetX: 0,
       offsetY: 2
     })
-  }
-
-  /**
-   * 设置面板
-   */
-  @Builder
-  SettingsSheet() {
-    Column() {
-      // 标题
-      Row() {
-        Text('设置')
-          .fontSize(20)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.colors.textPrimary)
-          .layoutWeight(1)
-        
-        Button() {
-          Text('✕')
-            .fontSize(20)
-            .fontColor(this.colors.textSecondary)
-        }
-        .width(32)
-        .height(32)
-        .backgroundColor(Color.Transparent)
-        .onClick(() => {
-          this.showSettings = false;
-        })
-      }
-      .width('100%')
-      .padding({ left: 20, right: 16, top: 16, bottom: 16 })
-      
-      Divider().color(this.colors.divider)
-      
-      // 主题模式设置
-      Column() {
-        Text('颜色显示模式')
-          .fontSize(16)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.colors.textPrimary)
-          .width('100%')
-          .margin({ bottom: 12 })
-        
-        // 手动模式
-        this.ThemeModeItem(
-          '手动模式',
-          '手动选择浅色或深色模式',
-          ThemeMode.MANUAL
-        )
-        
-        // 按时间自动切换
-        this.ThemeModeItem(
-          '按时间自动切换',
-          '根据时间自动切换浅色/深色模式',
-          ThemeMode.AUTO_TIME
-        )
-        
-        // 跟随系统
-        this.ThemeModeItem(
-          '跟随系统',
-          '跟随系统主题设置',
-          ThemeMode.FOLLOW_SYSTEM
-        )
-      }
-      .width('100%')
-      .padding(20)
-      .alignItems(HorizontalAlign.Start)
-      
-      Divider().color(this.colors.divider)
-      
-      // 手动切换主题类型（仅在手动模式下显示）
-      if (this.currentThemeMode === ThemeMode.MANUAL) {
-        Column() {
-          Text('主题颜色')
-            .fontSize(16)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.colors.textPrimary)
-            .width('100%')
-            .margin({ bottom: 12 })
-          
-          Row() {
-            Text(this.currentThemeType === ThemeType.LIGHT ? '浅色模式' : '深色模式')
-              .fontSize(14)
-              .fontColor(this.colors.textSecondary)
-              .layoutWeight(1)
-            
-            Toggle({ type: ToggleType.Switch, isOn: this.currentThemeType === ThemeType.DARK })
-              .selectedColor(this.colors.primary)
-              .onChange((isOn: boolean) => {
-                this.toggleThemeType();
-              })
-          }
-          .width('100%')
-          .padding(12)
-          .backgroundColor(this.colors.cardBackground)
-          .borderRadius(12)
-        }
-        .width('100%')
-        .padding(20)
-        .alignItems(HorizontalAlign.Start)
-      }
-    }
-    .width('100%')
-    .backgroundColor(this.colors.background)
-    .borderRadius({ topLeft: 24, topRight: 24 })
-  }
-
-  /**
-   * 主题模式选项
-   */
-  @Builder
-  ThemeModeItem(title: string, description: string, mode: ThemeMode) {
-    Row() {
-      Column() {
-        Text(title)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.colors.textPrimary)
-        
-        Text(description)
-          .fontSize(12)
-          .fontColor(this.colors.textSecondary)
-          .margin({ top: 4 })
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-      
-      Radio({ value: mode, group: 'themeMode' })
-        .checked(this.currentThemeMode === mode)
-        .onChange((isChecked: boolean) => {
-          if (isChecked) {
-            this.changeThemeMode(mode);
-          }
-        })
-    }
-    .width('100%')
-    .padding(12)
-    .backgroundColor(this.colors.cardBackground)
-    .borderRadius(12)
-    .margin({ top: 8 })
   }
 }
