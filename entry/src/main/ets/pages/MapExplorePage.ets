@@ -3,14 +3,14 @@ import prompt from '@ohos.promptAction';
 import geoLocationManager from '@ohos.geoLocationManager';
 import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';
 import common from '@ohos.app.ability.common';
-import { petalMaps } from '@kit.MapKit';
-import { mapCommon } from '@kit.MapKit';
+import { petalMaps, MapComponent, mapCommon, map } from '@kit.MapKit';
 import { MemoryModel, GPSLocation, MemoryType } from '../model/MemoryModel';
 import { MemoryDatabase } from '../database/MemoryDatabase';
 import { DeviceAdapter } from '../utils/DeviceAdapter';
 import { TimelineFilterPhone, TimelineFilterTablet, TimeRange } from '../components/TimelineFilter';
 import { ThemeManager } from '../theme/ThemeManager';
 import { ColorScheme } from '../theme/ThemeModel';
+import { BottomNavBar } from '../components/BottomNavBar';
 
 @Entry
 @Component
@@ -32,6 +32,18 @@ struct MapExplorePage {
   @State showClusterDetail: boolean = false;
   @State isTablet: boolean = false;
   @State screenWidth: number = 360;
+  
+  // 地图组件相关
+  @State private mapOptions: mapCommon.MapOptions = {
+    position: {
+      target: { latitude: 39.9042, longitude: 116.4074 },
+      zoom: 15
+    }
+  };
+  private mapController?: map.MapComponentController;
+  private mapEventManager?: map.MapEventManager;
+  private mapMarkers: map.Marker[] = [];
+  private isMapReady: boolean = false;
 
   private database: MemoryDatabase | null = null;
 
@@ -49,10 +61,126 @@ struct MapExplorePage {
     const context = getContext(this);
     this.database = MemoryDatabase.getInstance(context);
     await this.database.initialize();
+    
+    // 初始化地图选项
+    this.initializeMapOptions();
+    
     await this.loadMemories();
 
     // 尝试获取定位
     await this.getCurrentLocation();
+  }
+  
+  /**
+   * 初始化地图选项
+   */
+  private initializeMapOptions(): void {
+    this.mapOptions = {
+      position: {
+        target: {
+          latitude: this.mapCenterLat,
+          longitude: this.mapCenterLng
+        },
+        zoom: this.mapZoom
+      },
+      mapType: mapCommon.MapType.STANDARD,
+      styleId: 'normal'
+    };
+  }
+  
+  /**
+   * 地图回调函数
+   */
+  private async onMapReady(err: Error | undefined, mapController: map.MapComponentController): Promise<void> {
+    if (err) {
+      console.error('[MapExplorePage] Map initialization failed:', err);
+      return;
+    }
+    
+    this.mapController = mapController;
+    this.mapEventManager = mapController.getEventManager();
+    this.isMapReady = true;
+    console.info('[MapExplorePage] Map initialized successfully');
+    
+    // 添加记忆点标记
+    await this.addMemoryMarkers();
+  }
+  
+  /**
+   * 在地图上添加记忆点标记
+   */
+  private async addMemoryMarkers(): Promise<void> {
+    if (!this.mapController || !this.mapEventManager || !this.isMapReady) {
+      console.warn('[MapExplorePage] Map not ready for markers');
+      return;
+    }
+    
+    try {
+      // 清除旧标记
+      for (const marker of this.mapMarkers) {
+        await marker.remove();
+      }
+      this.mapMarkers = [];
+      
+      // 添加新标记
+      for (const memory of this.filteredMemories) {
+        if (!memory.location) continue;
+        
+        const markerOptions: mapCommon.MarkerOptions = {
+          position: {
+            latitude: memory.location.latitude,
+            longitude: memory.location.longitude
+          },
+          clickable: true,
+          title: memory.description.substring(0, 20),
+          anchorU: 0.5,
+          anchorV: 1.0
+        };
+        
+        const marker = await this.mapController?.addMarker(markerOptions);
+        if (marker) {
+          this.mapMarkers.push(marker);
+        }
+      }
+      
+      // 监听标记点击事件
+      this.mapEventManager?.on('markerClick', (marker: map.Marker) => {
+        const index = this.mapMarkers.indexOf(marker);
+        if (index >= 0 && index < this.filteredMemories.length) {
+          const memory = this.filteredMemories[index];
+          console.info(`[MapExplorePage] Marker clicked: ${memory.id}`);
+          // 可以在这里添加显示记忆详情的逻辑
+        }
+      });
+      
+      console.info(`[MapExplorePage] Added ${this.mapMarkers.length} markers to map`);
+    } catch (error) {
+      console.error('[MapExplorePage] Add markers failed:', error);
+    }
+  }
+  
+  /**
+   * 移动地图到指定位置
+   */
+  private async moveMapToLocation(location: GPSLocation, zoom?: number): Promise<void> {
+    if (!this.mapController || !this.isMapReady) {
+      console.warn('[MapExplorePage] Map not ready');
+      return;
+    }
+    
+    try {
+      const cameraPosition: mapCommon.CameraPosition = {
+        target: {
+          latitude: location.latitude,
+          longitude: location.longitude
+        },
+        zoom: zoom ?? 15
+      };
+      
+      await this.mapController?.animateCamera(cameraPosition, 500);
+    } catch (error) {
+      console.error('[MapExplorePage] Move camera failed:', error);
+    }
   }
 
   private async getCurrentLocation(): Promise<void> {
@@ -288,7 +416,34 @@ struct MapExplorePage {
 
   build() {
     Stack() {
-      // 地图预览背景 - 显示记忆点列表
+      // 底层：真实地图组件
+      if (this.mapOptions) {
+        MapComponent({
+          mapOptions: this.mapOptions,
+          mapCallback: async (err: Error | undefined, mapController: map.MapComponentController) => {
+            await this.onMapReady(err, mapController);
+          }
+        })
+          .width('100%')
+          .height('100%')
+      } else {
+        // 加载中占位
+        Column() {
+          Text('🗺️')
+            .fontSize(48)
+            .fontColor(this.colors.textSecondary)
+          Text('地图加载中...')
+            .fontSize(14)
+            .fontColor(this.colors.textSecondary)
+            .margin({ top: 8 })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.colors.background)
+      }
+      
+      // 上层：地图预览背景 - 显示记忆点列表
       Column() {
         // 顶部区域：显示当前位置信息
         Column() {
@@ -497,6 +652,9 @@ struct MapExplorePage {
         }
         .width('100%').height('100%').backgroundColor('#00000080').justifyContent(FlexAlign.Center)
       }
+      
+      // 底部导航栏
+      BottomNavBar({ currentTab: 1 })
     }
     .width('100%').height('100%')
   }

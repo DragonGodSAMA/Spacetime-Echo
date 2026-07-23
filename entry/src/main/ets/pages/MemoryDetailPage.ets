@@ -5,6 +5,7 @@ import { MiniMapPreview } from '../components/MiniMapPreview';
 import { ImageCarousel } from '../components/ImageCarousel';
 import { VoicePlayer } from '../components/VoicePlayer';
 import { InteractionButtons } from '../components/InteractionButtons';
+import { BottomNavBar } from '../components/BottomNavBar';
 
 /**
  * 记忆详情页面
@@ -191,6 +192,9 @@ struct MemoryDetailPage {
         .height('100%')
         .justifyContent(FlexAlign.Center)
       }
+      
+      // 底部导航栏
+      BottomNavBar({ currentTab: 0 })
     }
     .width('100%')
     .height('100%')

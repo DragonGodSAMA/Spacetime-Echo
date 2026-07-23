@@ -4,6 +4,7 @@ import { ThemeManager } from '../theme/ThemeManager';
 import { ColorScheme } from '../theme/ThemeModel';
 import { MemoryModel, GPSLocation, MemoryType } from '../model/MemoryModel';
 import { MemoryDatabase } from '../database/MemoryDatabase';
+import { BottomNavBar } from '../components/BottomNavBar';
 
 /**
  * 足迹数据模型
@@ -179,6 +180,9 @@ struct FootprintPage {
       } else {
         this.FootprintList()
       }
+      
+      // 底部导航栏
+      BottomNavBar({ currentTab: 3 })
     }
     .width('100%')
     .height('100%')

@@ -8,6 +8,7 @@
     "pages/ARExperiencePage",
     "pages/CreateMemoryPage",
     "pages/ThemeSettingsPage",
-    "pages/FootprintPage"
+    "pages/FootprintPage",
+    "pages/ProfilePage"
   ]
 }

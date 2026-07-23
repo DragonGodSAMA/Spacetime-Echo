@@ -8,10 +8,10 @@ import prompt from '@ohos.promptAction';
 import geoLocationManager from '@ohos.geoLocationManager';
 import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';
 import common from '@ohos.app.ability.common';
-import { petalMaps } from '@kit.MapKit';
-import { mapCommon } from '@kit.MapKit';
+import { petalMaps, MapComponent, mapCommon, map } from '@kit.MapKit';
 import { DeviceAdapter } from '../utils/DeviceAdapter';
 import { TimelineFilterPhone, TimelineFilterTablet, TimeRange } from '../components/TimelineFilter';
+import { BottomNavBar } from '../components/BottomNavBar';
 
 /**
  * 主页地图页面
@@ -107,6 +107,18 @@ struct MapHomePage {
   @State private selectedTimeRange: TimeRange = { startTime: 0, endTime: 100, label: '全部时间' };
   @State private timelinePosition: number = 50;
   @State private showTimelineFilter: boolean = false;
+  
+  // 地图组件相关
+  @State private mapOptions: mapCommon.MapOptions = {
+    position: {
+      target: { latitude: 39.9042, longitude: 116.4074 },
+      zoom: 15
+    }
+  };
+  private mapController?: map.MapComponentController;
+  private mapEventManager?: map.MapEventManager;
+  private mapMarkers: map.Marker[] = [];
+  private isMapReady: boolean = false;
 
   private database: MemoryDatabase | null = null;
   
@@ -138,12 +150,59 @@ struct MapHomePage {
       const context = getContext(this);
       this.database = MemoryDatabase.getInstance(context);
       await this.database.initialize();
+      
+      // 初始化地图选项
+      this.initializeMapOptions();
+      
+      // 获取当前位置
+      await this.getCurrentLocation();
+      
       await this.loadNearbyMemories();
       this.isLoading = false;
     } catch (error) {
       console.error('[MapHomePage] Initialize failed:', error);
       this.isLoading = false;
     }
+  }
+  
+  /**
+   * 初始化地图选项
+   */
+  private initializeMapOptions(): void {
+    // 默认位置（北京天安门）
+    const defaultLat = 39.9042;
+    const defaultLng = 116.4074;
+    
+    this.mapOptions = {
+      position: {
+        target: {
+          latitude: this.currentGPSLocation?.latitude ?? defaultLat,
+          longitude: this.currentGPSLocation?.longitude ?? defaultLng
+        },
+        zoom: 15
+      },
+      mapType: mapCommon.MapType.STANDARD,
+      // 设置地图样式
+      styleId: 'normal'
+    };
+  }
+  
+  /**
+   * 地图回调函数
+   */
+  private async onMapReady(err: Error | undefined, mapController: map.MapComponentController): Promise<void> {
+    if (err) {
+      console.error('[MapHomePage] Map initialization failed:', err);
+      return;
+    }
+    
+    this.mapController = mapController;
+    this.mapEventManager = mapController.getEventManager();
+    this.isMapReady = true;
+    console.info('[MapHomePage] Map initialized successfully');
+    
+    // 添加记忆点标记
+    await this.addMemoryMarkers();
   }
   
   /**
@@ -239,6 +298,86 @@ struct MapHomePage {
     } catch (error) {
       console.error('[MapHomePage] Get location failed:', error);
       prompt.showToast({ message: '定位失败' });
+    }
+  }
+  
+  /**
+   * 在地图上添加记忆点标记
+   */
+  private async addMemoryMarkers(): Promise<void> {
+    if (!this.mapController || !this.mapEventManager || !this.isMapReady) {
+      console.warn('[MapHomePage] Map not ready for markers');
+      return;
+    }
+    
+    try {
+      // 清除旧标记
+      for (const marker of this.mapMarkers) {
+        await marker.remove();
+      }
+      this.mapMarkers = [];
+      
+      // 添加新标记
+      for (const memory of this.nearbyMemories) {
+        if (!memory.location) continue;
+        
+        const markerOptions: mapCommon.MarkerOptions = {
+          position: {
+            latitude: memory.location.latitude,
+            longitude: memory.location.longitude
+          },
+          clickable: true,
+          title: memory.description.substring(0, 20),
+          // 设置锚点（底部中心）
+          anchorU: 0.5,
+          anchorV: 1.0
+        };
+        
+        const marker = await this.mapController?.addMarker(markerOptions);
+        if (marker) {
+          this.mapMarkers.push(marker);
+        }
+      }
+      
+      // 监听标记点击事件
+      this.mapEventManager?.on('markerClick', (marker: map.Marker) => {
+        const index = this.mapMarkers.indexOf(marker);
+        if (index >= 0 && index < this.nearbyMemories.length) {
+          const memory = this.nearbyMemories[index];
+          this.selectedMemoryId = memory.id;
+          this.isPanelExpanded = true;
+          console.info(`[MapHomePage] Marker clicked: ${memory.id}`);
+        }
+      });
+      
+      console.info(`[MapHomePage] Added ${this.mapMarkers.length} markers to map`);
+    } catch (error) {
+      console.error('[MapHomePage] Add markers failed:', error);
+    }
+  }
+  
+  /**
+   * 移动地图到指定位置
+   */
+  private async moveMapToLocation(location: GPSLocation, zoom?: number): Promise<void> {
+    if (!this.mapController || !this.isMapReady) {
+      console.warn('[MapHomePage] Map not ready');
+      return;
+    }
+    
+    try {
+      // 使用animateCamera移动相机
+      const cameraPosition: mapCommon.CameraPosition = {
+        target: {
+          latitude: location.latitude,
+          longitude: location.longitude
+        },
+        zoom: zoom ?? 15
+      };
+      
+      await this.mapController?.animateCamera(cameraPosition, 500);
+    } catch (error) {
+      console.error('[MapHomePage] Move camera failed:', error);
     }
   }
 
@@ -367,6 +506,9 @@ struct MapHomePage {
         // 平板/PC布局
         this.buildTabletLayout();
       }
+      
+      // 底部导航栏
+      BottomNavBar({ currentTab: 1 })
     }
     .width('100%')
     .height('100%')
@@ -569,89 +711,55 @@ struct MapHomePage {
 
         // 地图区域
         Stack({ alignContent: Alignment.BottomEnd }) {
-          // 模拟地图背景
-          Column() {
-            // 网格背景
-            Stack() {
-              // 网格背景
-              Column() {
-                ForEach([1, 2, 3, 4], (row: number) => {
-                  Row() {
-                    ForEach([1, 2, 3, 4], (col: number) => {
-                      Column()
-                        .width('25%')
-                        .height(60)
-                        .backgroundColor((row + col) % 2 === 0 ? 
-                          this.colors.primary + '15' : 
-                          this.colors.primary + '08')
-                        .borderWidth(0.5)
-                        .borderColor(this.colors.primary + '20')
-                    })
-                  }
-                  .width('100%')
-                })
+          // 真实地图组件
+          if (this.mapOptions) {
+            MapComponent({
+              mapOptions: this.mapOptions,
+              mapCallback: async (err: Error | undefined, mapController: map.MapComponentController) => {
+                await this.onMapReady(err, mapController);
               }
+            })
               .width('100%')
               .height('100%')
-              
-              // 中心标记 - 用户位置
-              Column() {
-                Text('📍')
-                  .fontSize(32)
-                  .fontColor(this.colors.accent)
-                
-                Text('你的位置')
-                  .fontSize(12)
-                  .fontColor(this.colors.accent)
-                  .fontWeight(FontWeight.Bold)
-                  .margin({ top: 4 })
-              }
+          } else {
+            // 加载中占位
+            Column() {
+              Text('🗺️')
+                .fontSize(48)
+                .fontColor(this.colors.textSecondary)
+              Text('地图加载中...')
+                .fontSize(14)
+                .fontColor(this.colors.textSecondary)
+                .margin({ top: 8 })
             }
             .width('100%')
             .height('100%')
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.colors.background)
           }
-          .width('100%')
-          .height('100%')
-          .linearGradient({
-            angle: 135,
-            colors: [
-              [this.colors.primary + '20', 0],
-              [this.colors.accent + '10', 0.5],
-              [this.colors.primary + '15', 1]
-            ]
-          })
-
-          // 所有地图标点
-          if (this.nearbyMemories.length > 0) {
-            ForEach(this.getMemoryMarkerData(this.nearbyMemories), (item: MemoryMarkerData) => {
-              MemoryMarker({
-                memory: item,
-                isSelected: this.selectedMemoryId === item.id,
-                colors: this.colors,
-                onSelect: () => this.handleMarkerClick(item.id)
-              })
-              .position({
-                x: `${item.positionX}%`,
-                y: `${item.positionY}%`
-              })
-            }, (item: MemoryMarkerData) => item.id)
-          }
-
+          
           // 右下角定位按钮
-          Text('➤')
-            .fontSize(20)
-            .fontColor(this.colors.textPrimary)
-            .width(48)
-            .height(48)
-            .textAlign(TextAlign.Center)
-            .backgroundColor(this.colors.cardBackground)
-            .borderRadius(24)
-            .margin({ right: 16, bottom: 16 })
-            .shadow({ radius: 8, color: this.colors.shadow })
+          Column() {
+            Text('➤')
+              .fontSize(20)
+              .fontColor(this.colors.textPrimary)
+          }
+          .width(48)
+          .height(48)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.colors.cardBackground)
+          .borderRadius(24)
+          .margin({ right: 16, bottom: 16 })
+          .shadow({ radius: 8, color: this.colors.shadow })
+          .onClick(async () => {
+            await this.getCurrentLocation();
+            if (this.currentGPSLocation) {
+              await this.moveMapToLocation(this.currentGPSLocation, 17);
+            }
+          })
         }
         .width('100%')
         .flexGrow(1)
-        .onClick(() => this.handleMapBlankClick())
 
         // 底部导航栏
         this.buildBottomNavigation();

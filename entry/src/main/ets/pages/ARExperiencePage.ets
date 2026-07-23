@@ -10,6 +10,7 @@ import { ARGuidanceHint, TTSManager } from '../components/ARGuidanceHint';
 import { PhoneOutlineFrame, PoseDeviationIndicator } from '../components/PhoneOutlineFrame';
 import { HistoryImageOverlay, ARCameraPreview, OverlaySuccessHint } from '../components/HistoryImageOverlay';
 import { CompassFallbackMode, FallbackContentBrowser } from '../components/CompassFallbackMode';
+import { BottomNavBar } from '../components/BottomNavBar';
 
 /**
  * AR体验阶段
@@ -218,6 +219,9 @@ struct ARExperiencePage {
           voicePath: this.memory.voicePath
         })
       }
+      
+      // 底部导航栏
+      BottomNavBar({ currentTab: 0 })
     }
     .width('100%')
     .height('100%')

@@ -15,6 +15,7 @@ import { ColorScheme } from '../theme/ThemeModel';
 import { DatabaseHelper } from '../utils/DatabaseHelper';
 import { AIContentAnalyzer, LocationInfo } from '../ai/AIContentAnalyzer';
 import { AIAnalysisResult, DEFAULT_AI_CONFIG } from '../ai/AIAnalysisResult';
+import { BottomNavBar } from '../components/BottomNavBar';
 
 /**
  * Toast提示参数接口
@@ -418,6 +419,9 @@ struct CreateMemoryPage {
       }
       .layoutWeight(1)
       .scrollBar(BarState.Off)
+      
+      // 底部导航栏
+      BottomNavBar({ currentTab: 0 })
     }
     .width('100%')
     .height('100%')

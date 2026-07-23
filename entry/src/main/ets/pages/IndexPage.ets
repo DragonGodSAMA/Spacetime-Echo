@@ -14,6 +14,7 @@ import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';
 import common from '@ohos.app.ability.common';
 import { ThemeManager } from '../theme/ThemeManager';
 import { ColorScheme } from '../theme/ThemeModel';
+import { BottomNavBar } from '../components/BottomNavBar';
 
 /** 回响内容类型 */
 enum EchoKind {
@@ -44,12 +45,6 @@ interface StarPoint {
   o: number;
 }
 
-/** 底部导航项 */
-interface TabItem {
-  icon: string;
-  label: string;
-}
-
 @Entry
 @Component
 struct Index {
@@ -70,7 +65,6 @@ struct Index {
   @State private rippleOpacity3: number = 0.6;
   @State private scanAngle: number = 0;
   @State private glowOpacity: number = 1;
-  @State private currentTab: number = 0;
 
   // ---------- 模拟数据（接入本地存储后替换为真实查询结果） ----------
   private echoes: NearbyEcho[] = [
@@ -91,14 +85,6 @@ struct Index {
     { x: 60, y: 210, size: 2, o: 0.6 },
     { x: 316, y: 220, size: 2, o: 0.7 },
     { x: 190, y: 160, size: 2, o: 0.4 }
-  ];
-
-  private tabs: TabItem[] = [
-    { icon: '🏠', label: '首页' },
-    { icon: '🗺', label: '星图' },
-    { icon: '', label: 'fab' },
-    { icon: '👣', label: '足迹' },
-    { icon: '👤', label: '我的' }
   ];
 
   aboutToAppear(): void {
@@ -252,7 +238,7 @@ struct Index {
       .edgeEffect(EdgeEffect.Spring)
 
       // —— 底部导航 ——
-      this.BottomBar()
+      BottomNavBar({ currentTab: 0 })
     }
     .width('100%')
     .height('100%')
@@ -412,8 +398,8 @@ struct Index {
           offsetY: 0
         })
         .onClick(() => {
-          // 跳转到地图探索页面
-          router.pushUrl({ url: 'pages/MapExplorePage' });
+          // 跳转到星图页面
+          router.pushUrl({ url: 'pages/MapHomePage' });
         })
       }
       .width(250)
@@ -692,92 +678,5 @@ struct Index {
       // 跳转到创建记忆页面
       router.pushUrl({ url: 'pages/CreateMemoryPage' });
     })
-  }
-
-  // ================= 底部导航 =================
-  @Builder
-  private BottomBar() {
-    Stack() {
-      Row() {
-        ForEach(this.tabs, (tab: TabItem, index: number) => {
-          if (index === 2) {
-            // 中央悬浮按钮占位
-            Column() { }.width(64)
-          } else {
-            Column({ space: 3 }) {
-              Text(tab.icon)
-                .fontSize(20)
-                .opacity(this.currentTab === index ? 1.0 : 0.45)
-              Text(tab.label)
-                .fontSize(10)
-                .fontColor(this.currentTab === index ? this.colors.accent : this.colors.textSecondary)
-            }
-            .layoutWeight(1)
-            .onClick(() => {
-              this.currentTab = index;
-              this.handleTabNavigation(index);
-            })
-          }
-        }, (tab: TabItem, index: number) => tab.label + index)
-      }
-      .width('100%')
-      .height(68)
-      .padding({ left: 10, right: 10, top: 8, bottom: 14 })
-      .backgroundColor(this.colors.navBackground + 'F0')  // 94% opacity
-      .border({ width: { top: 1 }, color: this.colors.divider })
-
-      // 中央悬浮：埋藏此刻
-      Column({ space: 3 }) {
-        Row() {
-          Text('＋').fontSize(24).fontColor(Color.White)
-        }
-        .width(52)
-        .height(52)
-        .borderRadius(26)
-        .justifyContent(FlexAlign.Center)
-        .linearGradient({
-          angle: 135,
-          colors: [
-            [this.colors.accent, 0.0],
-            [this.colors.primary, 1.0]
-          ]
-        })
-        .shadow({
-          radius: 18,
-          color: this.colors.accent + '99',  // 60% opacity
-          offsetX: 0,
-          offsetY: 0
-        })
-
-        Text('埋藏此刻')
-          .fontSize(10)
-          .fontColor(this.colors.accent)
-      }
-      .offset({ y: -14 })
-      .onClick(() => {
-        // 跳转到创建记忆页面
-        router.pushUrl({ url: 'pages/CreateMemoryPage' });
-      })
-    }
-    .width('100%')
-  }
-  
-  /**
-   * 处理底部导航跳转
-   */
-  private handleTabNavigation(index: number): void {
-    switch (index) {
-      case 0: // 首页 - 当前页面，不跳转
-        break;
-      case 1: // 探索 - 跳转到地图主页
-        router.pushUrl({ url: 'pages/MapHomePage' });
-        break;
-      case 3: // 消息 - 跳转到消息页面（暂时跳转到主题设置）
-        router.pushUrl({ url: 'pages/ThemeSettingsPage' });
-        break;
-      case 4: // 我的 - 跳转到主题设置页面
-        router.pushUrl({ url: 'pages/ThemeSettingsPage' });
-        break;
-    }
   }
 }
