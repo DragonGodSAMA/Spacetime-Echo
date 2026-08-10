@@ -1,5 +1,11 @@
 {
   "module": {
+    "metadata": [
+      {
+        "name": "client_id",
+        "value": "6917612492532573220"
+      }
+    ],
     "name": "entry",
     "type": "entry",
     "description": "$string:module_desc",
@@ -48,7 +54,7 @@
             "name": "ohos.extension.backup",
             "resource": "$profile:backup_config"
           }
-        ],
+        ]
       },
       {
         "name": "MemoryWidgetProvider",

@@ -1,5 +1,14 @@
 import image from '@ohos.multimedia.image';
+import { objectDetection, visionBase } from '@kit.CoreVisionKit';
 import { ImageTagResult, ImageTagCategory } from './AIAnalysisResult';
+
+/**
+ * 标签信息接口
+ */
+interface LabelInfo {
+  tag: string;
+  category: ImageTagCategory;
+}
 
 /**
  * 图文匹配检测器
@@ -15,15 +24,86 @@ export class ImageTextMatcher {
   async detectImageTags(pixelMap: image.PixelMap): Promise<ImageTagResult[]> {
     console.info('[ImageTextMatcher] Detecting image tags...');
     
-    // TODO: 集成华为ML Kit图像分类API
-    // 实际实现：
-    // const imageClassifier = await mlKit.createImageClassifier();
-    // const result = await imageClassifier.classify(pixelMap);
-    
-    // 模拟返回标签
-    return this.getMockImageTags();
+    try {
+      // 创建ObjectDetector实例
+      const detector = await objectDetection.ObjectDetector.create();
+      
+      // 准备识别请求
+      const request: visionBase.Request = {
+        inputData: { pixelMap: pixelMap },
+        scene: visionBase.SceneMode.FOREGROUND
+      };
+      
+      // 执行识别
+      const response = await detector.process(request);
+      
+      // 释放资源
+      await detector.destroy();
+      
+      // 转换识别结果为ImageTagResult[]
+      const tags: ImageTagResult[] = [];
+      if (response.objects && response.objects.length > 0) {
+        for (const obj of response.objects) {
+          const tag = this.convertObjectToTag(obj);
+          if (tag) {
+            tags.push(tag);
+          }
+        }
+      }
+      
+      console.info(`[ImageTextMatcher] Detected ${tags.length} tags`);
+      return tags;
+      
+    } catch (error) {
+      console.error(`[ImageTextMatcher] Failed to detect image tags: ${error}`);
+      // 发生错误时返回模拟数据
+      return this.getMockImageTags();
+    }
   }
   
+  /**
+   * 将识别对象转换为标签
+   * @param obj 识别对象
+   * @returns ImageTagResult | null 标签结果
+   */
+  private convertObjectToTag(obj: objectDetection.VisionObject): ImageTagResult | null {
+    if (!obj.labels || obj.labels.length === 0) {
+      return null;
+    }
+    
+    // 标签ID映射表（根据CoreVisionKit文档）
+    const labelMap: Record<number, LabelInfo> = {
+      0: { tag: '风景', category: ImageTagCategory.SCENE },
+      1: { tag: '动物', category: ImageTagCategory.OBJECT },
+      2: { tag: '植物', category: ImageTagCategory.OBJECT },
+      3: { tag: '建筑', category: ImageTagCategory.SCENE },
+      5: { tag: '人脸', category: ImageTagCategory.OBJECT },
+      6: { tag: '表格', category: ImageTagCategory.OBJECT },
+      7: { tag: '文本', category: ImageTagCategory.OBJECT },
+      8: { tag: '人头', category: ImageTagCategory.OBJECT },
+      9: { tag: '猫头', category: ImageTagCategory.OBJECT },
+      10: { tag: '狗头', category: ImageTagCategory.OBJECT },
+      11: { tag: '食物', category: ImageTagCategory.OBJECT },
+      12: { tag: '汽车', category: ImageTagCategory.OBJECT },
+      13: { tag: '人体', category: ImageTagCategory.OBJECT },
+      21: { tag: '文档', category: ImageTagCategory.OBJECT },
+      22: { tag: '卡证', category: ImageTagCategory.OBJECT }
+    };
+    
+    const labelId = obj.labels[0]; // 取第一个标签
+    const labelInfo = labelMap[labelId];
+    
+    if (!labelInfo) {
+      return null;
+    }
+    
+    return {
+      tag: labelInfo.tag,
+      confidence: obj.score || 0,
+      category: labelInfo.category
+    };
+  }
+
   /**
    * 提取文本关键词
    * @param text 用户输入的文字

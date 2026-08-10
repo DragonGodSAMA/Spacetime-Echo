@@ -312,7 +312,7 @@ struct FootprintPage {
           offsetY: 6
         })
         .onClick(() => {
-          router.pushUrl({ url: 'pages/MapExplorePage' });
+          router.pushUrl({ url: 'pages/MapHomePage' });
         })
     }
     .width('100%')

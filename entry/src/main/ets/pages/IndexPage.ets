@@ -47,7 +47,7 @@ interface StarPoint {
 
 @Entry
 @Component
-struct Index {
+struct IndexPage {
   // ---------- 主题系统 ----------
   @State private colors: ColorScheme = ThemeManager.getInstance().getColors();
 

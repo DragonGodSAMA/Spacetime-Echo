@@ -1,3 +1,4 @@
+import { intelligence } from '@kit.ArkData';
 import { MemoryModel, MemoryType } from '../model/MemoryModel';
 import { UniquenessDetail, TextSimilarityResult } from './AIAnalysisResult';
 
@@ -22,6 +23,37 @@ interface GenericWordsResult {
  * 分析内容的独特性并评分
  */
 export class UniquenessScorer {
+  private textEmbeddingModel: intelligence.TextEmbedding | null = null;
+  
+  /**
+   * 初始化文本嵌入模型
+   */
+  async initialize(): Promise<void> {
+    try {
+      const textConfig: intelligence.ModelConfig = {
+        version: intelligence.ModelVersion.BASIC_MODEL,
+        isNpuAvailable: false,
+        cachePath: "/data"
+      };
+      this.textEmbeddingModel = await intelligence.getTextEmbeddingModel(textConfig);
+      await this.textEmbeddingModel.loadModel();
+      console.info('[UniquenessScorer] Text embedding model initialized');
+    } catch (error) {
+      console.error(`[UniquenessScorer] Failed to initialize text embedding model: ${error}`);
+    }
+  }
+  
+  /**
+   * 释放文本嵌入模型
+   */
+  async release(): Promise<void> {
+    if (this.textEmbeddingModel) {
+      await this.textEmbeddingModel.releaseModel();
+      this.textEmbeddingModel = null;
+      console.info('[UniquenessScorer] Text embedding model released');
+    }
+  }
+  
   /**
    * 计算独特性评分
    * @param text 用户输入的文字

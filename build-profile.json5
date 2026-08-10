@@ -1,6 +1,20 @@
 {
   "app": {
-    "signingConfigs": [],
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "C:\\Users\\龙神小元\\.ohos\\config\\default_Time_and_Space_Echo_z4P7m-eXRJRvO2wckz2IDekQTm7joh4X9i1nY299Zjw=.cer",
+          "keyAlias": "debugKey",
+          "keyPassword": "0000001BAE573674E1ABE697EDDE920E761CD227A9D01B2C789D266123AADC9440F3C09934B8FB242157BF",
+          "profile": "C:\\Users\\龙神小元\\.ohos\\config\\default_Time_and_Space_Echo_z4P7m-eXRJRvO2wckz2IDekQTm7joh4X9i1nY299Zjw=.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "C:\\Users\\龙神小元\\.ohos\\config\\default_Time_and_Space_Echo_z4P7m-eXRJRvO2wckz2IDekQTm7joh4X9i1nY299Zjw=.p12",
+          "storePassword": "0000001B2E87081CCD07FA31BDB09A6948948737CCB20A6D4F2DF0A2737C44B69C0CC63379BCC006E1D1CF"
+        }
+      }
+    ],
     "products": [
       {
         "name": "default",

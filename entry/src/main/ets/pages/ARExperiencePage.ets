@@ -52,6 +52,8 @@ struct ARExperiencePage {
   @State frameOpacity: number = 0.6;
   @State overlayOpacity: number = 0.0;
   @State showSuccessHint: boolean = false;
+  @State isViewLocked: boolean = false; // 视角锁定状态
+  @State lockedPose: ARPoseData | null = null; // 锁定的姿态数据
   
   // 数据库和传感器管理器
   private database: MemoryDatabase | null = null;
@@ -190,9 +192,100 @@ struct ARExperiencePage {
       OverlaySuccessHint({
         isVisible: this.showSuccessHint
       })
+      
+      // 视角锁定按钮（仅在引导阶段显示）
+      if (this.phase === 'guiding') {
+        Column() {
+          Button(this.isViewLocked ? '已锁定视角' : '锁定当前视角')
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Color.White)
+            .backgroundColor(this.isViewLocked ? '#4CAF50' : '#2196F3')
+            .borderRadius(24)
+            .padding({ left: 20, right: 20, top: 10, bottom: 10 })
+            .enabled(!this.isViewLocked)
+            .opacity(this.isViewLocked ? 0.7 : 1.0)
+            .onClick(() => {
+              this.lockCurrentView();
+            })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.End)
+        .alignItems(HorizontalAlign.Center)
+        .padding({ bottom: 180 })
+      }
     }
     .width('100%')
     .height('100%')
+  }
+  
+  /**
+   * 锁定当前视角
+   */
+  private lockCurrentView(): void {
+    if (this.isViewLocked) {
+      return;
+    }
+    
+    // 保存当前姿态数据
+    this.lockedPose = {
+      orientation: {
+        pitch: this.currentOrientation.pitch,
+        yaw: this.currentOrientation.yaw,
+        roll: this.currentOrientation.roll
+      },
+      position: {
+        latitude: this.currentPosition.latitude,
+        longitude: this.currentPosition.longitude,
+        altitude: this.currentPosition.altitude,
+        accuracy: this.currentPosition.accuracy
+      },
+      capturedAt: Date.now()
+    };
+    
+    this.isViewLocked = true;
+    
+    // 停止传感器更新（冻结AR画面）
+    this.sensorManager.unsubscribeOrientation();
+    
+    // 触发震动反馈
+    vibrator.startVibration({
+      type: 'time',
+      duration: 200
+    }, {
+      id: 0,
+      usage: 'unknown'
+    }).catch((err: BusinessError) => {
+      console.error(`[ARExperiencePage] Vibration failed: ${err.message}`);
+    });
+    
+    // 语音提示
+    this.ttsManager.speak('视角已锁定，请确认埋藏位置');
+    
+    console.info('[ARExperiencePage] View locked:', JSON.stringify(this.lockedPose));
+  }
+  
+  /**
+   * 解锁视角
+   */
+  private unlockView(): void {
+    if (!this.isViewLocked) {
+      return;
+    }
+    
+    this.isViewLocked = false;
+    this.lockedPose = null;
+    
+    // 重新订阅传感器
+    this.sensorManager.subscribeOrientation((data: DeviceSensorData) => {
+      this.currentOrientation = data.orientation;
+      if (data.position) {
+        this.currentPosition = data.position;
+      }
+      this.updatePoseDeviation();
+    });
+    
+    console.info('[ARExperiencePage] View unlocked');
   }
   
   /**

@@ -197,7 +197,7 @@ struct MapHomePage {
     if (this.selectedMemoryId === id && this.drawerState === DrawerState.EXPANDED) return;
     const memory = this.nearbyMemories.find(m => m.id === id);
     if (!memory) return;
-    
+
     animateTo({ duration: 300, curve: Curve.EaseOut }, async () => {
       this.selectedMemoryId = id;
       this.drawerState = DrawerState.EXPANDED;
@@ -398,11 +398,17 @@ struct MapHomePage {
 
   build() {
     Column() {
-      this.buildPhoneLayout();
+      Stack() {
+        this.buildPhoneLayout();
+      }
+        .flexGrow(1);
       BottomNavBar({ currentTab: 1 })
     }
     .width('100%')
     .height('100%')
+    .justifyContent(FlexAlign.End)  // ← 关键：将子元素对齐到底部
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])  // ← 处理系统安全区域
+
   }
 
   /**
@@ -474,7 +480,7 @@ struct MapHomePage {
           })
         }
         .width('100%')
-        .padding({ left: 16, right: 16 })
+        .padding({ left: 16, right: 16, bottom:120})
 
         // 横向分类标签
         Scroll() {
@@ -684,7 +690,7 @@ struct MapHomePage {
         .zIndex(8)
     }
     .width('100%')
-    .height('100%')
+    .flexGrow(1)
     .backgroundColor(this.colors.background)
   }
 
@@ -734,7 +740,7 @@ struct MapHomePage {
       case 1:
         break;
       case 3:
-        router.pushUrl({ url: 'pages/MapExplorePage' });
+        // 已合并到MapHomePage
         break;
       case 4:
         router.pushUrl({ url: 'pages/ThemeSettingsPage' });
